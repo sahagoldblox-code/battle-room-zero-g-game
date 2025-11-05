@@ -1,0 +1,1366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ender's Game: Zero-G Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400..900&display=swap');
+        :root {
+            --bg-color: #0b1121;
+            --player-color: #3b82f6; /* Blue-500 */
+            --effect-color: #fcd34d; /* Amber-300 */
+            --text-font: 'Orbitron', sans-serif;
+            --asteroid-color: #525252; /* Gray-600 for asteroids */
+            --button-color: #4f46e5;
+            --button-glow: rgba(79, 70, 229, 1);
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: #e2e8f0;
+            font-family: var(--text-font);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 1rem;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            box-shadow: 0 0 40px rgba(59, 130, 246, 0.5);
+            border-radius: 1.5rem;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            position: relative;
+            background-color: var(--bg-color); 
+        }
+
+        canvas {
+            background-color: #0d132d;
+            border: 4px solid #1e3a8a;
+            border-radius: 1rem;
+            touch-action: none; 
+            transition: border-color 0.1s, box-shadow 0.1s;
+        }
+
+        .controls-card {
+            background-color: #1e293b;
+            padding: 1rem;
+            border-radius: 0.75rem;
+            margin-top: 1rem;
+        }
+
+        .stat-badge {
+            font-size: 0.875rem;
+            padding: 0.25rem 0.75rem;
+            border-radius: 9999px;
+            background-color: #334155;
+            color: var(--effect-color);
+            white-space: nowrap; 
+        }
+        
+        /* Custom styling for the prominent score badge */
+        .score-badge-header {
+            font-size: 1.25rem;
+            padding: 0.5rem 1rem;
+            background-color: #f59e0b;
+            color: #1f2937; 
+            font-weight: 700;
+            box-shadow: 0 4px 15px rgba(253, 230, 138, 0.5);
+            border: 2px solid #fcd34d;
+        }
+
+        /* Health Bar Styling */
+        #healthBarContainer {
+            border: 2px solid #34d399; 
+            box-shadow: 0 0 10px rgba(52, 211, 169, 0.3);
+        }
+
+        /* Collision feedback */
+        .hit-effect {
+            border-color: #ef4444 !important;
+        }
+
+        /* Message Box Styling */
+        #messageBox {
+            /* Base style */
+            background-color: rgba(30, 41, 59, 0.95);
+            color: #fcd34d;
+            font-size: 1.25rem;
+            border: 2px solid #fcd34d;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        
+        <!-- HEADER ROW: TITLE and SCORE -->
+        <div class="flex justify-between items-center w-full px-4 pt-4">
+            <h1 class="text-3xl font-bold text-white">Battle School: Zero-G Sim</h1>
+            <div id="statusScore" class="score-badge-header">Score: 0</div>
+        </div>
+        
+        <!-- Floating Message Box (for power-ups/feedback) -->
+        <div id="messageBox" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-10 p-3 rounded-xl shadow-2xl transition-opacity duration-300 opacity-0 pointer-events-none text-center font-bold"></div>
+
+        <!-- Health Bar -->
+        <div id="healthBarContainer" class="w-full h-4 bg-gray-700 rounded-full overflow-hidden shadow-inner mx-auto max-w-lg">
+            <div id="healthBar" class="h-full bg-green-500 transition-all duration-300 ease-out" style="width: 100%;"></div>
+        </div>
+        
+        <!-- Canvas for the Simulation -->
+        <canvas id="battleCanvas"></canvas>
+
+        <div class="controls-card">
+            <h2 class="text-xl font-semibold mb-2 text-blue-300">Controls & Status</h2>
+            <p id="controlInstructions" class="mb-3 text-sm text-gray-400"></p>
+            
+            <!-- Controls Row 1: Status and Main Actions -->
+            <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+                <div id="statusVelocity" class="stat-badge">Velocity: 0.00</div>
+                <div id="statusDestroy" class="stat-badge bg-orange-800 text-white hidden">DESTROY MODE: 0.0s</div>
+                <div class="flex flex-wrap gap-2">
+                    
+                    <!-- CONTROL MODE TOGGLE BUTTON -->
+                    <button id="controlModeToggle" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-lg transition duration-150 shadow-lg active:scale-95 text-sm">
+                        Toggle Control Mode
+                    </button>
+                    
+                    <!-- PAUSE BUTTON -->
+                    <button id="pauseButton" class="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white font-bold rounded-lg transition duration-150 shadow-lg active:scale-95">
+                        Pause Simulation
+                    </button>
+                    
+                    <button id="freezeButton" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg transition duration-150 shadow-lg active:scale-95">
+                        Freeze Motion (Spacebar)
+                    </button>
+                    <!-- RESTART SIMULATION BUTTON -->
+                    <button id="restartButton" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg transition duration-150 shadow-lg active:scale-95">
+                        Restart Simulation
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables for Firebase access (required by the environment, but not used for this simple local game)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        const canvas = document.getElementById('battleCanvas');
+        const ctx = canvas.getContext('2d');
+        const freezeButton = document.getElementById('freezeButton');
+        const restartButton = document.getElementById('restartButton');
+        const pauseButton = document.getElementById('pauseButton'); 
+        const controlModeToggle = document.getElementById('controlModeToggle');
+        const controlInstructions = document.getElementById('controlInstructions');
+        const statusVelocity = document.getElementById('statusVelocity');
+        const statusScore = document.getElementById('statusScore');
+        const healthBarDiv = document.getElementById('healthBar');
+        const statusDestroy = document.getElementById('statusDestroy'); 
+        const messageBox = document.getElementById('messageBox'); 
+
+        // --- Control Mode Constants ---
+        const IMPULSE_MODE = 'impulse';
+        const HOLD_MODE = 'hold';
+        let controlMode = IMPULSE_MODE; // Default mode
+
+        // --- Game State Variables ---
+        let isPaused = false; 
+        let isMouseHeld = false; // Tracks if mouse/touch is currently pressed down
+        let targetX = 0;
+        let targetY = 0;
+
+        // Player object representing the soldier
+        const player = {
+            x: 0,
+            y: 0,
+            radius: 15, // Collision radius
+            vx: 0, // velocity X
+            vy: 0, // velocity Y
+            maxSpeed: 8,
+            impulsePower: 0.35, // How much velocity a click adds
+            thrustPower: 0.05, // How much velocity a hold adds
+            health: 100, // Added health
+            isAlive: true, 
+            hasWon: false, 
+            damage: 20, // Damage per hit on collision
+            score: 0, 
+            lastScoreUpdate: 0,
+        };
+
+        // --- Game Constants ---
+        const WIN_SCORE = 1000; 
+        const BASE_NUM_OBSTACLES = 5; 
+        const ZAP_RANGE = 150; 
+        const SHRINK_AMOUNT = 15; 
+        const MIN_ASTEROID_RADIUS = 15; 
+        
+        // Cooldowns for abilities
+        const FREEZE_COOLDOWN_MS = 2000; 
+        let lastFreezeTime = 0; 
+
+        // Asteroid Respawn Logic
+        const ASTEROID_RESPAWN_DELAY = 5000;
+        let timeSinceLastDestruction = Date.now();
+
+        // Power-up Constants and State
+        const HEALTH_POWERUP_AMOUNT = 30;
+        const DESTROY_POWERUP_DURATION = 10000; 
+        const DESTROY_POWERUP_COOLDOWN = 60000; 
+        let timeDestroyModeUsed = 0; 
+        
+        const MAX_POWERUPS_TOTAL = 2; 
+
+        const SCORE_PER_DESTRUCTION = 10; 
+
+        const POWERUP_RADIUS = 10;
+        const POWERUP_COLORS = {
+            health: '#34d399', 
+            destroy: '#f97316'
+        };
+        const POWERUP_SPAWN_INTERVAL = 15000; 
+        let timeSinceLastPowerup = Date.now(); 
+        const powerups = [];
+        let destroyModeActive = false;
+        let destroyModeEndTime = 0;
+        let messageTimer = null;
+
+
+        // Obstacle (Asteroid) Data
+        const obstacles = [];
+        let animationFrameId = null; 
+        let gameOverButtonBounds = null; 
+        let isButtonDepressed = false; 
+
+        // --- Utility Functions ---
+
+        function dist(x1, y1, x2, y2) {
+            // Calculates the distance between two points
+            return Math.sqrt(Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2));
+        }
+        
+        function showMessage(text, durationMs, color) {
+            clearTimeout(messageTimer);
+            
+            messageBox.textContent = text;
+            messageBox.style.color = color;
+            messageBox.style.borderColor = color;
+            messageBox.style.opacity = 1;
+            
+            messageTimer = setTimeout(() => {
+                messageBox.style.opacity = 0;
+            }, durationMs);
+        }
+
+        // --- Persistence Functions ---
+
+        function saveControlMode(mode) {
+            try {
+                localStorage.setItem('zeroGControlMode', mode);
+            } catch (error) {
+                console.error("Could not save control mode to localStorage:", error);
+            }
+        }
+
+        function loadControlMode() {
+            try {
+                const savedMode = localStorage.getItem('zeroGControlMode');
+                if (savedMode === HOLD_MODE || savedMode === IMPULSE_MODE) {
+                    controlMode = savedMode;
+                } else {
+                    controlMode = IMPULSE_MODE;
+                }
+            } catch (error) {
+                console.error("Could not load control mode from localStorage:", error);
+                controlMode = IMPULSE_MODE; // Fallback
+            }
+        }
+        
+        function updateControlDisplay() {
+            if (controlMode === IMPULSE_MODE) {
+                controlModeToggle.textContent = 'Mode: Impulse (Classic)';
+                controlModeToggle.classList.remove('bg-green-600', 'hover:bg-green-700');
+                controlModeToggle.classList.add('bg-purple-600', 'hover:bg-purple-700');
+                controlInstructions.innerHTML = `
+                    **Impulse Mode:** Click/Tap anywhere on the canvas to apply a powerful jet impulse towards that position.
+                    <br>
+                    **Spacebar (or Freeze Button):** Activate the "gun" to freeze your own momentum instantly. (**2s Cooldown!**)
+                    <br>
+                    **E Key:** Use the 'Zap' function to destroy/shrink the nearest asteroid (only when **Destroy Mode** is active).
+                    <br>
+                    **WARNING:** Colliding with an asteroid will reduce health and freeze your motion!
+                `;
+            } else {
+                controlModeToggle.textContent = 'Mode: Mouse-Hold (Continuous)';
+                controlModeToggle.classList.remove('bg-purple-600', 'hover:bg-purple-700');
+                controlModeToggle.classList.add('bg-green-600', 'hover:bg-green-700');
+                controlInstructions.innerHTML = `
+                    **Mouse-Hold Mode:** Click/Tap and **HOLD** on the canvas to apply continuous thrust towards that position. Release to coast.
+                    <br>
+                    **Spacebar (or Freeze Button):** Activate the "gun" to stop all motion instantly. (**2s Cooldown!**)
+                    <br>
+                    **E Key:** Use the 'Zap' function to destroy/shrink the nearest asteroid (only when **Destroy Mode** is active).
+                    <br>
+                    **WARNING:** Colliding with an asteroid will reduce health and stop your motion!
+                `;
+            }
+        }
+
+        // --- Game Setup & State Reset ---
+
+        function getTargetObstacleCount() {
+            // Base number + 1 extra obstacle for every 100 points
+            return BASE_NUM_OBSTACLES + Math.floor(player.score / 100);
+        }
+
+        function generateSingleObstacle(centerX, centerY) {
+            // Use player location if center is not explicitly passed
+            const minDistance = 200; 
+            const refX = centerX !== undefined ? centerX : player.x;
+            const refY = centerY !== undefined ? centerY : player.y;
+
+            let x, y, radius;
+            
+            // Keep generating until asteroid is sufficiently far from the reference point
+            do {
+                radius = Math.random() * 20 + 20; 
+                x = Math.random() * (canvas.width - 2 * radius) + radius;
+                y = Math.random() * (canvas.height - 2 * radius) + radius;
+            } while (dist(x, y, refX, refY) < minDistance);
+
+            obstacles.push({
+                x, y, radius,
+                vx: (Math.random() - 0.5) * 0.1,
+                vy: (Math.random() - 0.5) * 0.1,
+                color: getComputedStyle(document.documentElement).getPropertyValue('--asteroid-color'),
+                points: Math.floor(Math.random() * 5) + 6,
+                rotation: Math.random() * Math.PI * 2,
+                angularVelocity: (Math.random() - 0.5) * 0.005 
+            });
+        }
+
+        function generateInitialObstacles() {
+            obstacles.length = 0; // Clear existing obstacles
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            // Generate only the base number of obstacles initially
+            for (let i = 0; i < BASE_NUM_OBSTACLES; i++) {
+                generateSingleObstacle(centerX, centerY); 
+            }
+        }
+
+        function initializeGame() {
+            const now = Date.now();
+            
+            // Reset player state
+            player.health = 100;
+            player.isAlive = true;
+            player.hasWon = false; 
+            player.vx = 0;
+            player.vy = 0;
+            player.score = 0; 
+            player.lastScoreUpdate = now;
+            gameOverButtonBounds = null; 
+            isButtonDepressed = false; 
+            isMouseHeld = false; // Reset mouse hold state on restart
+            
+            // Reset pause state and enable button
+            isPaused = false;
+            pauseButton.textContent = 'Pause Simulation';
+            pauseButton.disabled = false;
+            
+            // Reset cooldowns
+            lastFreezeTime = 0;
+            
+            // Reset powerup state
+            destroyModeActive = false; 
+            destroyModeEndTime = 0; 
+            timeDestroyModeUsed = 0; 
+            powerups.length = 0; 
+            timeSinceLastPowerup = now; // FIX: Changed Date.Date() to now
+            
+            // Reset Destruction Timer
+            timeSinceLastDestruction = now;
+
+            canvas.style.boxShadow = '';
+            canvas.style.borderColor = '#1e3a8a';
+
+            // Re-center and give initial impulse
+            player.x = canvas.width / 2;
+            player.y = canvas.height / 2;
+            applyImpulse(canvas.width * 0.7, canvas.height * 0.3);
+            
+            // Regenerate obstacles
+            generateInitialObstacles();
+
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+            }
+            animationFrameId = null;
+            gameLoop();
+        }
+        
+        function resizeCanvas() {
+            // Set canvas size dynamically based on container
+            const container = canvas.parentElement;
+            canvas.width = container.clientWidth;
+            // Use an aspect ratio close to 4:3
+            canvas.height = Math.min(600, container.clientWidth * 0.75);
+
+            // Re-initialize game state on resize
+            initializeGame();
+        }
+
+        // --- Physics & Game Logic ---
+
+        function applyImpulse(targetX, targetY) {
+            if (!player.isAlive || isPaused) return; 
+
+            const dx = targetX - player.x;
+            const dy = targetY - player.y;
+            const distance = dist(0, 0, dx, dy);
+
+            // Calculate direction vector (normalized)
+            const dirX = dx / distance;
+            const dirY = dy / distance;
+
+            // Apply standard impulse velocity
+            const force = player.impulsePower;
+            
+            player.vx += dirX * force;
+            player.vy += dirY * force;
+
+            // Cap the speed to maxSpeed
+            const currentSpeed = dist(0, 0, player.vx, player.vy);
+            if (currentSpeed > player.maxSpeed) {
+                const ratio = player.maxSpeed / currentSpeed;
+                player.vx *= ratio;
+                player.vy *= ratio;
+            }
+        }
+        
+        function applyContinuousThrust(targetX, targetY) {
+            if (!player.isAlive || isPaused) return;
+
+            const dx = targetX - player.x;
+            const dy = targetY - player.y;
+            const distance = dist(0, 0, dx, dy);
+
+            if (distance < player.radius * 2) {
+                // If the target is too close, apply freeze motion to stabilize
+                freezeMotionInternal(true); 
+                return;
+            }
+
+            // Calculate direction vector (normalized)
+            const dirX = dx / distance;
+            const dirY = dy / distance;
+
+            // Apply continuous thrust
+            const force = player.thrustPower; 
+            
+            player.vx += dirX * force;
+            player.vy += dirY * force;
+
+            // Cap the speed to maxSpeed
+            const currentSpeed = dist(0, 0, player.vx, player.vy);
+            if (currentSpeed > player.maxSpeed) {
+                const ratio = player.maxSpeed / currentSpeed;
+                player.vx *= ratio;
+                player.vy *= ratio;
+            }
+        }
+
+        function freezeMotionInternal(isPassive = false) {
+             // The core "Freeze" mechanic of Ender's Game: Instantly stop momentum
+            player.vx = 0;
+            player.vy = 0;
+
+            if (!isPassive) {
+                // Visual feedback for the freeze effect
+                canvas.classList.add('hit-effect');
+                setTimeout(() => {
+                    canvas.classList.remove('hit-effect');
+                }, 100);
+            }
+        }
+
+        function freezeMotion() {
+            if (!player.isAlive || isPaused) return; 
+
+            const now = Date.now();
+            if (now - lastFreezeTime >= FREEZE_COOLDOWN_MS) {
+                freezeMotionInternal(false);
+                lastFreezeTime = now;
+            } else {
+                const remainingTime = (FREEZE_COOLDOWN_MS - (now - lastFreezeTime)) / 1000;
+                showMessage(`Freeze is on cooldown. Wait ${remainingTime.toFixed(1)}s.`, 1000, '#ef4444'); 
+            }
+        }
+        
+        // --- Powerup Logic ---
+
+        function spawnPowerup() {
+            if (powerups.length >= MAX_POWERUPS_TOTAL) return; 
+
+            const now = Date.now();
+            const timeSinceDestroyUsed = now - timeDestroyModeUsed;
+            const isDestroyOnCooldown = timeSinceDestroyUsed < DESTROY_POWERUP_COOLDOWN;
+
+            const hasHealth = powerups.some(pu => pu.type === 'health');
+            const hasDestroy = powerups.some(pu => pu.type === 'destroy');
+
+            const eligibleTypes = [];
+
+            if (!hasHealth) {
+                eligibleTypes.push('health');
+            }
+
+            if (!hasDestroy && !isDestroyOnCooldown) {
+                eligibleTypes.push('destroy');
+            }
+
+            if (eligibleTypes.length === 0) {
+                return;
+            }
+
+            const randomIndex = Math.floor(Math.random() * eligibleTypes.length);
+            const type = eligibleTypes[randomIndex];
+
+            const radius = POWERUP_RADIUS;
+            let x, y;
+
+            const minDistanceToPlayer = 100;
+            do {
+                x = Math.random() * (canvas.width - 2 * radius) + radius;
+                y = Math.random() * (canvas.height - 2 * radius) + radius;
+            } while (dist(x, y, player.x, player.y) < minDistanceToPlayer);
+
+            powerups.push({
+                x, y, radius, type,
+                vx: (Math.random() - 0.5) * 0.05,
+                vy: (Math.random() - 0.5) * 0.05,
+            });
+        }
+
+        function handlePowerupPickup() {
+            for (let i = powerups.length - 1; i >= 0; i--) {
+                const pu = powerups[i];
+                const distance = dist(player.x, player.y, pu.x, pu.y);
+                const minDistance = player.radius + pu.radius;
+
+                if (distance < minDistance) {
+                    if (pu.type === 'health') {
+                        player.health = Math.min(100, player.health + HEALTH_POWERUP_AMOUNT);
+                        showMessage(`HEALTH GAIN! +${HEALTH_POWERUP_AMOUNT} HP`, 1000, POWERUP_COLORS.health);
+                    } else if (pu.type === 'destroy') {
+                        destroyModeActive = true;
+                        destroyModeEndTime = Date.now() + DESTROY_POWERUP_DURATION;
+                        timeDestroyModeUsed = Date.now(); 
+                        showMessage("DESTROY MODE ACTIVE (E to Zap)!", 1500, POWERUP_COLORS.destroy);
+                    }
+                    // Remove powerup
+                    powerups.splice(i, 1);
+                }
+            }
+        }
+
+        function updatePowerups() {
+            const now = Date.now();
+
+            // 1. Handle Destroy Mode Timer and Visuals
+            if (destroyModeActive) {
+                if (now > destroyModeEndTime) {
+                    destroyModeActive = false;
+                    // Reset canvas border/shadow
+                    canvas.style.boxShadow = '';
+                    canvas.style.borderColor = '#1e3a8a';
+                } else {
+                    // Apply destroy mode visual effect
+                    canvas.style.boxShadow = '0 0 30px 5px rgba(249, 115, 22, 0.8)';
+                    canvas.style.borderColor = '#f97316';
+                }
+            } else {
+                // Ensure default styling is maintained
+                canvas.style.boxShadow = '';
+                canvas.style.borderColor = '#1e3a8a';
+            }
+
+            // 2. Powerup Movement
+            powerups.forEach(pu => {
+                pu.x += pu.vx;
+                pu.y += pu.vy;
+
+                // Simple bounce off walls for powerups
+                if (pu.x - pu.radius < 0 || pu.x + pu.radius > canvas.width) {
+                    pu.vx *= -1;
+                }
+                if (pu.y - pu.radius < 0 || pu.y + pu.radius > canvas.height) {
+                    pu.vy *= -1;
+                }
+            });
+
+            // 3. Check for Pickup
+            handlePowerupPickup();
+        }
+
+        function handleDestroyKey() {
+            if (!player.isAlive || !destroyModeActive || isPaused) return; 
+
+            // Find the closest asteroid
+            let closestAsteroid = null;
+            let minDistance = Infinity;
+            let destroyedIndex = -1;
+            
+            obstacles.forEach((obstacle, index) => {
+                const distance = dist(player.x, player.y, obstacle.x, obstacle.y);
+                if (distance < minDistance) {
+                    minDistance = distance;
+                    closestAsteroid = obstacle;
+                    destroyedIndex = index;
+                }
+            });
+
+            if (closestAsteroid && minDistance < ZAP_RANGE) {
+                
+                // Shrink the asteroid
+                closestAsteroid.radius -= SHRINK_AMOUNT;
+                
+                if (closestAsteroid.radius < MIN_ASTEROID_RADIUS) {
+                    // Asteroid is too small, completely destroy it.
+                    obstacles.splice(destroyedIndex, 1);
+                    player.score += SCORE_PER_DESTRUCTION; 
+                    showMessage(`Asteroid VAPORIZED! (+${SCORE_PER_DESTRUCTION} Points)`, 1000, '#fef08a');
+                    
+                    // Set timer for respawn
+                    timeSinceLastDestruction = Date.now();
+
+                } else {
+                    // Asteroid is shrunk, show feedback
+                    showMessage("Asteroid SHRUNK!", 1000, '#fef08a');
+                }
+
+            } else {
+                showMessage(`No asteroid close enough to zap (Max ${ZAP_RANGE} units).`, 1000, POWERUP_COLORS.destroy);
+            }
+        }
+        
+        function handleAsteroidCollision(obstacle) {
+            const distance = dist(player.x, player.y, obstacle.x, obstacle.y);
+            const minDistance = player.radius + obstacle.radius;
+            
+            if (distance < minDistance) {
+                // Collision detected!
+                
+                // 1. Resolve position (push player out)
+                const overlap = minDistance - distance;
+                const angle = Math.atan2(player.y - obstacle.y, player.x - obstacle.x);
+                player.x += Math.cos(angle) * overlap;
+                player.y += Math.sin(angle) * overlap;
+
+                // 2. Collision response (Freeze and Bounce)
+                const speed = dist(0, 0, player.vx, player.vy);
+                
+                // Bounce the player off the asteroid, cutting speed by half
+                const bounceFactor = 0.5; 
+                player.vx = Math.cos(angle) * speed * bounceFactor;
+                player.vy = Math.sin(angle) * speed * bounceFactor;
+
+                // 3. Health Update (Only if player is still alive)
+                if (player.isAlive) {
+                    player.health = Math.max(0, player.health - player.damage);
+                    if (player.health === 0) {
+                        player.isAlive = false;
+                        player.vx = 0;
+                        player.vy = 0;
+                        // Disable pause button on game over
+                        pauseButton.disabled = true;
+                    }
+                }
+                
+                // Visual feedback
+                canvas.classList.add('hit-effect');
+                setTimeout(() => { canvas.classList.remove('hit-effect'); }, 100);
+            }
+        }
+        
+        // Score logic: Score is based purely on survival time (1 point per second), regardless of motion.
+        function updateScoreAndDifficulty() {
+            const now = Date.now();
+            if (!player.isAlive) return;
+
+            // 1. Update Score
+            if (now >= player.lastScoreUpdate + 1000) { // 1 second has passed
+                const oldThreshold = Math.floor(player.score / 100);
+                player.score++;
+                player.lastScoreUpdate = now;
+                const newThreshold = Math.floor(player.score / 100);
+
+                // 2. Check for Difficulty Increase
+                const targetCount = getTargetObstacleCount();
+                
+                // Check if we crossed a new 100-point threshold
+                if (newThreshold > oldThreshold) {
+                    // Spawn immediately to increase difficulty when score threshold is crossed
+                    if (obstacles.length < targetCount) {
+                        generateSingleObstacle();
+                        showMessage(`DIFFICULTY INCREASE! ${targetCount} obstacles active.`, 2000, '#3b82f6');
+                    }
+                }
+            }
+
+            // NEW: Check for Win Condition
+            if (player.score >= WIN_SCORE && player.isAlive) {
+                player.isAlive = false; 
+                player.hasWon = true;   
+                // Freeze motion on victory
+                player.vx = 0;
+                player.vy = 0;
+            }
+
+            // 3. Respawn Logic (General maintenance for destroyed or missing asteroids)
+            const targetCount = getTargetObstacleCount();
+            if (obstacles.length < targetCount) {
+                const timeElapsed = now - timeSinceLastDestruction;
+                // Only respawn if the delay has passed OR if the current count is significantly lower than the target count
+                if (timeElapsed >= ASTEROID_RESPAWN_DELAY || obstacles.length < BASE_NUM_OBSTACLES) {
+                    generateSingleObstacle();
+                    // Reset the timer only if a respawn happened
+                    timeSinceLastDestruction = now; 
+                }
+            }
+        }
+
+
+        // --- Main Update Loop ---
+
+        function update() {
+            const now = Date.now();
+
+            // 1. Score and Difficulty Update (Only runs if player isAlive)
+            updateScoreAndDifficulty();
+
+            // 2. Powerup Spawning Timer 
+            if (now > timeSinceLastPowerup + POWERUP_SPAWN_INTERVAL) {
+                spawnPowerup();
+                timeSinceLastPowerup = now;
+            }
+
+            // 3. Continuous Thrust Logic (Only for HOLD_MODE)
+            if (player.isAlive && controlMode === HOLD_MODE && isMouseHeld) {
+                applyContinuousThrust(targetX, targetY);
+            }
+
+            // 4. Player and Asteroid Physics
+            if (player.isAlive) {
+                
+                // Update player position based on velocity (Zero-G)
+                player.x += player.vx;
+                player.y += player.vy;
+
+                // Boundary Collision (Player Bouncing off walls)
+                if (player.x - player.radius < 0) {
+                    player.x = player.radius;
+                    player.vx *= -1;
+                } else if (player.x + player.radius > canvas.width) {
+                    player.x = canvas.width - player.radius;
+                    player.vx *= -1;
+                }
+
+                if (player.y - player.radius < 0) {
+                    player.y = player.radius;
+                    player.vy *= -1;
+                } else if (player.y + player.radius > canvas.height) {
+                    player.y = canvas.height - player.radius;
+                    player.vy *= -1;
+                }
+            
+                // Asteroid Collision Check
+                obstacles.forEach(handleAsteroidCollision);
+            }
+
+            // Update asteroid positions and rotation
+            obstacles.forEach(obstacle => {
+                obstacle.x += obstacle.vx;
+                obstacle.y += obstacle.vy;
+                obstacle.rotation += obstacle.angularVelocity;
+
+                // Simple asteroid wall bounce
+                if (obstacle.x - obstacle.radius < 0 || obstacle.x + obstacle.radius > canvas.width) {
+                    obstacle.vx *= -1;
+                }
+                if (obstacle.y - obstacle.radius < 0 || obstacle.y + obstacle.radius > canvas.height) {
+                    obstacle.vy *= -1;
+                }
+            });
+
+            // 5. Powerup Update (Movement, Timer, Pickup)
+            updatePowerups();
+
+            // 6. Update Status Display
+            const speed = dist(0, 0, player.vx, player.vy);
+            statusVelocity.textContent = `Velocity: ${speed.toFixed(2)}`;
+            statusScore.textContent = `Score: ${player.score}`;
+
+            // Update Destroy Mode Status DOM
+            if (destroyModeActive) {
+                statusDestroy.classList.remove('hidden');
+                const timeLeft = Math.max(0, destroyModeEndTime - now) / 1000;
+                statusDestroy.textContent = `DESTROY MODE: ${timeLeft.toFixed(1)}s`;
+            } else {
+                statusDestroy.classList.add('hidden');
+            }
+        }
+        
+        // --- DOM Updates ---
+
+        function updateHealthDOM() {
+            const healthPct = player.health / 100;
+            healthBarDiv.style.width = `${healthPct * 100}%`;
+
+            // Dynamic color change based on health level
+            let colorClass = 'bg-green-500';
+            let shadowColor = 'rgba(52, 211, 169, 0.7)'; // green
+            if (healthPct <= 0.5) {
+                colorClass = 'bg-yellow-500';
+                shadowColor = 'rgba(252, 211, 77, 0.7)'; // yellow
+            }
+            if (healthPct <= 0.2) {
+                colorClass = 'bg-red-600';
+                shadowColor = 'rgba(239, 68, 68, 0.7)'; // red
+            }
+            
+            // Update classes
+            healthBarDiv.className = healthBarDiv.className.replace(/bg-(green|yellow|red)-\d+/g, colorClass);
+            
+            // Update shadow for dramatic effect
+            healthBarDiv.style.boxShadow = `0 0 10px ${shadowColor}`;
+        }
+
+        // --- Rendering ---
+        
+        // Function to draw a rounded rectangle on the canvas
+        function roundRect(x, y, width, height, radius) {
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.arcTo(x + width, y, x + width, y + radius, radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.arcTo(x + width, y + height, x + width - radius, y + height, radius);
+            ctx.lineTo(x + radius, y + height);
+            ctx.arcTo(x, y + height, x, y + height - radius, radius);
+            ctx.lineTo(x, y + radius);
+            ctx.arcTo(x, y, x + radius, y, radius);
+            ctx.closePath();
+        }
+
+        function drawAsteroid(obstacle) {
+            // Only draw if radius is greater than 0
+            if (obstacle.radius <= 0) return; 
+
+            ctx.save();
+            ctx.translate(obstacle.x, obstacle.y);
+            ctx.rotate(obstacle.rotation);
+
+            ctx.beginPath();
+            ctx.fillStyle = obstacle.color;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = 'rgba(82, 82, 82, 0.7)';
+            
+            // Draw a rough, multi-sided polygon to look like a rock
+            for (let i = 0; i < obstacle.points; i++) {
+                const angle = (i / obstacle.points) * Math.PI * 2;
+                // Add randomness to the radius to make it look less circular
+                const r = obstacle.radius * (0.8 + Math.random() * 0.4); 
+                const x = Math.cos(angle) * r;
+                const y = Math.sin(angle) * r;
+                if (i === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            // Add subtle gray/white specks for texture
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.beginPath();
+            ctx.arc(obstacle.radius * 0.3, -obstacle.radius * 0.2, 2, 0, Math.PI * 2);
+            ctx.arc(-obstacle.radius * 0.4, obstacle.radius * 0.1, 1, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function drawPlayer() {
+            const angle = Math.atan2(player.vy, player.vx);
+            const size = player.radius * 1.5; 
+            const playerColor = getComputedStyle(document.documentElement).getPropertyValue('--player-color');
+            const effectColor = getComputedStyle(document.documentElement).getPropertyValue('--effect-color');
+            const speed = dist(0, 0, player.vx, player.vy);
+            
+            ctx.save();
+            ctx.translate(player.x, player.y);
+            // Rotate the entire context by the ship's current direction of travel
+            ctx.rotate(angle); 
+            
+            // 1. Draw Main Body (Arrowhead/Wing shape)
+            ctx.fillStyle = playerColor;
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = 'rgba(59, 130, 246, 0.8)';
+            
+            ctx.beginPath();
+            // Nose point (pointing right)
+            ctx.moveTo(size * 1.5, 0); 
+            // Top wing/side
+            ctx.lineTo(-size * 0.5, -size * 0.8);
+            // Rear/Tail connector
+            ctx.lineTo(-size * 0.2, 0); 
+            // Bottom wing/side
+            ctx.lineTo(-size * 0.5, size * 0.8);
+            ctx.closePath();
+            ctx.fill();
+
+            // 2. Draw Engine Thrusters (Flame effect)
+            ctx.fillStyle = effectColor;
+            ctx.shadowColor = 'rgba(252, 211, 77, 1)'; 
+            ctx.shadowBlur = 10;
+            
+            // Draw thruster flame only if speed is high OR if in HOLD_MODE and mouse is held
+            if (speed > 0.5 || (controlMode === HOLD_MODE && isMouseHeld)) {
+                
+                // Determine flame length based on speed or a fixed value if thrusting
+                let flameLength = (controlMode === HOLD_MODE && isMouseHeld) ? -size * 1.5 : -Math.min(size * 2, speed * 5); 
+
+                // Left thruster flame (drawn behind the ship)
+                ctx.beginPath();
+                ctx.moveTo(-size * 0.5, -size * 0.6);
+                ctx.lineTo(-size * 0.2, -size * 0.4);
+                ctx.lineTo(-size * 0.5 + flameLength, -size * 0.5);
+                ctx.closePath();
+                ctx.fill();
+
+                // Right thruster flame
+                ctx.beginPath();
+                ctx.moveTo(-size * 0.5, size * 0.6);
+                ctx.lineTo(-size * 0.2, size * 0.4);
+                ctx.lineTo(-size * 0.5 + flameLength, size * 0.5);
+                ctx.closePath();
+                ctx.fill();
+            }
+            
+            ctx.shadowBlur = 0; 
+            
+            // 3. Draw Cockpit (a small dark circle)
+            ctx.fillStyle = '#1f2937'; 
+            ctx.beginPath();
+            ctx.arc(size * 0.5, 0, size * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function drawImpulseLine(x, y) {
+            // Draw a temporary line to show the direction of the last impulse
+            ctx.beginPath();
+            ctx.moveTo(player.x, player.y);
+            ctx.lineTo(x, y);
+            ctx.strokeStyle = 'rgba(252, 211, 77, 0.7)'; 
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+        
+        function drawTargetLine(x, y) {
+            // Draw a continuous line to show the direction of thrust in HOLD_MODE
+            ctx.beginPath();
+            ctx.moveTo(player.x, player.y);
+            ctx.lineTo(x, y);
+            ctx.strokeStyle = 'rgba(59, 130, 246, 0.7)'; 
+            ctx.lineWidth = 3;
+            ctx.setLineDash([]);
+            ctx.stroke();
+        }
+
+
+        function drawPowerup(pu) {
+            ctx.beginPath();
+            ctx.arc(pu.x, pu.y, pu.radius, 0, Math.PI * 2);
+            ctx.fillStyle = POWERUP_COLORS[pu.type];
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = POWERUP_COLORS[pu.type];
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            
+            // Draw identifier symbol
+            ctx.fillStyle = '#fff';
+            ctx.font = `${pu.radius}px Arial`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            if (pu.type === 'health') {
+                ctx.fillText('+', pu.x, pu.y + 2); 
+            } else if (pu.type === 'destroy') {
+                ctx.font = `${pu.radius * 1.5}px Arial`;
+                ctx.fillText('⚡', pu.x, pu.y);
+            }
+        }
+
+        let lastImpulse = null;
+        let impulseTimer = 0;
+        const impulseDuration = 30; // frames
+
+        function drawEndScreen() {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            
+            const mainMessage = player.hasWon ? "SIMULATION COMPLETE: VICTORY" : "SIMULATION FAILED";
+            const messageColor = player.hasWon ? '#34d399' : '#ef4444'; 
+            const buttonText = "RESTART TRAINING"; 
+
+            // Dark overlay
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Message 1: WIN/LOSS (Offset higher than before)
+            ctx.font = "48px 'Orbitron', sans-serif";
+            ctx.textAlign = 'center';
+            ctx.fillStyle = messageColor; 
+            ctx.fillText(mainMessage, centerX, centerY - 100);
+            
+            // Display Final Score
+            ctx.font = "36px 'Orbitron', sans-serif";
+            ctx.fillStyle = '#fcd34d'; 
+            ctx.fillText(`FINAL SCORE: ${player.score}`, centerX, centerY - 40);
+
+            // --- DRAW RESTART BUTTON ON CANVAS ---
+            const btnWidth = 250;
+            const btnHeight = 50;
+            const btnRadius = 8;
+            
+            // Button is centered, with its center 45 pixels below the canvas center
+            const btnCenterY = centerY + 45;
+            
+            // Calculate top-left corner
+            const btnX = centerX - btnWidth / 2;
+            const btnY = btnCenterY - btnHeight / 2; 
+            
+            // Store button bounds for click detection
+            gameOverButtonBounds = { x: btnX, y: btnY, width: btnWidth, height: btnHeight };
+
+            // Draw button background (Indigo)
+            const buttonColor = isButtonDepressed ? '#3730a3' : getComputedStyle(document.documentElement).getPropertyValue('--button-color'); // Darker if depressed
+            
+            ctx.fillStyle = buttonColor; 
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = getComputedStyle(document.documentElement).getPropertyValue('--button-glow');
+            
+            // Draw rounded rectangle for the button
+            roundRect(btnX, btnY, btnWidth, btnHeight, btnRadius);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            // Draw button border
+            ctx.strokeStyle = '#818cf8'; 
+            ctx.lineWidth = 3;
+            roundRect(btnX, btnY, btnWidth, btnHeight, btnRadius);
+            ctx.stroke();
+            
+            // Draw button text
+            ctx.font = "24px 'Orbitron', sans-serif";
+            ctx.fillStyle = 'white';
+            ctx.textBaseline = 'middle'; 
+            ctx.fillText(buttonText, centerX, btnCenterY);
+            ctx.textBaseline = 'alphabetic'; 
+            // --- END BUTTON ---
+            
+            // Message 2: RESTART TO CONTINUE TRAINING
+            ctx.font = "24px 'Orbitron', sans-serif";
+            ctx.fillStyle = '#fcd34d'; 
+            ctx.fillText("RESTART TO CONTINUE TRAINING", centerX, centerY + 130);
+        }
+        
+        // Draw Paused Overlay
+        function drawPausedOverlay() {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            
+            // Semi-transparent overlay
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // PAUSED text
+            ctx.font = "60px 'Orbitron', sans-serif";
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#fcd34d'; 
+            ctx.fillText("SIMULATION PAUSED", centerX, centerY);
+            
+            // Hint text
+            ctx.font = "24px 'Orbitron', sans-serif";
+            ctx.fillStyle = '#a1a1aa'; 
+            ctx.fillText("Press Pause/Resume or Space to continue", centerX, centerY + 60);
+        }
+
+        function render() {
+            // Clear the canvas with the background color
+            ctx.fillStyle = '#0d132d';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw target line if in HOLD_MODE and mouse is held
+            if (controlMode === HOLD_MODE && isMouseHeld) {
+                drawTargetLine(targetX, targetY);
+            }
+            
+            // Draw the impulse line if one was recently applied (Only for IMPULSE_MODE)
+            if (controlMode === IMPULSE_MODE && lastImpulse && impulseTimer > 0) {
+                drawImpulseLine(lastImpulse.x, lastImpulse.y);
+                // Only decrement if the game is NOT paused
+                if (!isPaused) impulseTimer--; 
+            }
+
+            // --- AIMING TOOL DRAWING (Only if Destroy Mode is Active) ---
+            if (destroyModeActive) {
+                let closestAsteroid = null;
+                let minDistance = Infinity;
+
+                // 1. Find the closest target within the ZAP_RANGE
+                obstacles.forEach(obstacle => {
+                    const distance = dist(player.x, player.y, obstacle.x, obstacle.y);
+                    if (distance < minDistance) {
+                        minDistance = distance;
+                        closestAsteroid = obstacle;
+                    }
+                });
+                
+                // 2. Draw the ZAP Range indicator circle around the player
+                ctx.beginPath();
+                ctx.arc(player.x, player.y, ZAP_RANGE, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(249, 115, 22, 0.5)'; 
+                ctx.lineWidth = 2;
+                ctx.setLineDash([10, 5]);
+                ctx.stroke();
+                ctx.setLineDash([]); 
+
+                if (closestAsteroid && minDistance < ZAP_RANGE) {
+                    // 3. Draw a lock-on reticle/ring around the target
+                    ctx.beginPath();
+                    // Radius adjusted for visual effect when shrinking
+                    ctx.arc(closestAsteroid.x, closestAsteroid.y, closestAsteroid.radius + 10, 0, Math.PI * 2);
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 1)'; 
+                    ctx.lineWidth = 4;
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = '#fef08a'; 
+                    ctx.stroke();
+                    ctx.shadowBlur = 0;
+
+                    // 4. Draw a lock-on line from player to target
+                    ctx.beginPath();
+                    ctx.moveTo(player.x, player.y);
+                    ctx.lineTo(closestAsteroid.x, closestAsteroid.y);
+                    ctx.strokeStyle = 'rgba(249, 115, 22, 0.8)'; 
+                    ctx.lineWidth = 1;
+                    ctx.setLineDash([3, 7]);
+                    ctx.stroke();
+                    ctx.setLineDash([]); 
+                }
+            }
+            // --- END AIMING TOOL ---
+
+            
+            // Draw all obstacles
+            obstacles.forEach(drawAsteroid);
+
+            // Draw all powerups
+            powerups.forEach(drawPowerup);
+
+            drawPlayer();
+            
+            if (!player.isAlive) {
+                drawEndScreen();
+            } else if (isPaused) { 
+                drawPausedOverlay();
+            }
+
+            updateHealthDOM();
+        }
+
+        // --- Game Loop ---
+
+        function gameLoop() {
+            if (!player.isAlive) {
+                render();
+                animationFrameId = null;
+                return;
+            }
+            
+            if (!isPaused) {
+                update();
+            }
+
+            render();
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        // Pause Toggle Function
+        function togglePause() {
+            if (!player.isAlive) return; 
+
+            isPaused = !isPaused;
+
+            if (isPaused) {
+                pauseButton.textContent = 'Resume Simulation';
+                // Stop the momentum when paused
+                player.vx = 0; 
+                player.vy = 0;
+            } else {
+                pauseButton.textContent = 'Pause Simulation';
+            }
+            
+            if (!isPaused && animationFrameId === null) {
+                gameLoop();
+            }
+            
+            render(); 
+        }
+        
+        // --- Event Handlers ---
+        
+        function getCanvasCoords(clientX, clientY) {
+             const rect = canvas.getBoundingClientRect();
+             return {
+                 x: clientX - rect.left,
+                 y: clientY - rect.top
+             };
+        }
+        
+        // Shared logic for handling click/touch start events
+        function handleStart(clientX, clientY) {
+            const coords = getCanvasCoords(clientX, clientY);
+            
+            if (!player.isAlive || isPaused) {
+                // Check for restart button click even if dead/paused
+                if (!player.isAlive && gameOverButtonBounds) {
+                    const bounds = gameOverButtonBounds;
+
+                    if (coords.x >= bounds.x && coords.x <= bounds.x + bounds.width &&
+                        coords.y >= bounds.y && coords.y <= bounds.y + bounds.height) {
+                        // This handles the click action on the restart button on canvas
+                        initializeGame(); 
+                    }
+                }
+                return;
+            }
+            
+            if (controlMode === IMPULSE_MODE) {
+                // IMPULSE MODE: Single impulse on click/tap
+                applyImpulse(coords.x, coords.y);
+                lastImpulse = coords;
+                impulseTimer = impulseDuration;
+
+            } else if (controlMode === HOLD_MODE) {
+                // HOLD MODE: Start continuous thrust
+                isMouseHeld = true;
+                targetX = coords.x;
+                targetY = coords.y;
+            }
+        }
+        
+        // Shared logic for handling mouse/touch move events
+        function handleMove(clientX, clientY) {
+            if (controlMode === HOLD_MODE && isMouseHeld && player.isAlive && !isPaused) {
+                const coords = getCanvasCoords(clientX, clientY);
+                targetX = coords.x;
+                targetY = coords.y;
+            }
+        }
+        
+        // Shared logic for handling mouse/touch end events
+        function handleEnd() {
+            if (controlMode === HOLD_MODE) {
+                isMouseHeld = false;
+            }
+        }
+
+        // MOUSE EVENTS
+        canvas.addEventListener('mousedown', (e) => handleStart(e.clientX, e.clientY));
+        canvas.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+        canvas.addEventListener('mouseup', handleEnd);
+        canvas.addEventListener('mouseout', handleEnd); // Stop thrust if mouse leaves canvas
+
+        // TOUCH EVENTS
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault(); 
+            if (e.touches.length > 0) handleStart(e.touches[0].clientX, e.touches[0].clientY);
+        });
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault(); 
+            if (e.touches.length > 0) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+        });
+        canvas.addEventListener('touchend', handleEnd);
+        canvas.addEventListener('touchcancel', handleEnd);
+
+
+        controlModeToggle.addEventListener('click', () => {
+            if (controlMode === IMPULSE_MODE) {
+                controlMode = HOLD_MODE;
+                showMessage("Control Mode: Continuous Thrust Activated", 1500, '#34d399');
+            } else {
+                controlMode = IMPULSE_MODE;
+                showMessage("Control Mode: Impulse Jet Activated", 1500, '#818cf8');
+            }
+            saveControlMode(controlMode); // Save the new mode
+            updateControlDisplay(); // Update the button text and instructions
+        });
+        
+        freezeButton.addEventListener('click', freezeMotion); // Handler calls function with cooldown
+        restartButton.addEventListener('click', initializeGame); // Handler for HTML button
+        pauseButton.addEventListener('click', togglePause); 
+
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && !e.repeat) {
+                e.preventDefault();
+                
+                if (!player.isAlive) return;
+
+                if (isPaused) {
+                    togglePause();
+                } else {
+                   freezeMotion(); // This function handles the cooldown check internally
+                }
+            }
+            // Key handler for destroy mode
+            if (e.code === 'KeyE' && !e.repeat) {
+                e.preventDefault();
+                handleDestroyKey();
+            }
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+
+
+        // --- Initialization ---
+
+        window.onload = function() {
+            loadControlMode(); // Load preference from local storage
+            updateControlDisplay(); // Set the initial button/instructions text
+            resizeCanvas(); // This calls initializeGame() inside it
+            // Start the game loop on load
+            gameLoop();
+        }
+
+    </script>
+</body>
+</html>
